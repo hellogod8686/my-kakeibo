@@ -53,7 +53,7 @@ th{font-size:12px;color:var(--muted)}td.money{text-align:right;font-weight:700;w
 <div><label>金額（円）</label><input type="number" id="amount" min="1" inputmode="numeric" placeholder="1200"></div></div>
 <label>メモ</label><input id="memo" placeholder="スーパー、給料など">
 <button class="primary" id="add">追加する</button>
-<div class="tools"><button class="btn" id="exportCsv">CSVを書き出す</button><button class="btn" id="sample">サンプルを入れる</button></div>
+<div class="tools"><button class="btn" id="exportCsv">CSVを書き出す</button><button class="btn" id="importCsv">CSVから復元</button><input type="file" id="importFile" accept=".csv,text/csv" hidden><button class="btn" id="sample">サンプルを入れる</button></div>
 </section>
 
 <div>
@@ -68,6 +68,7 @@ const cats={expense:["食費","日用品","交通","住まい","光熱費","通�
 let type="expense", cursor=new Date(); cursor.setDate(1);
 let items=JSON.parse(localStorage.getItem(KEY)||"[]");
 const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const yen=n=>"¥"+Math.round(n).toLocaleString("ja-JP");
 const ym=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0");
 function save(){localStorage.setItem(KEY,JSON.stringify(items))}
@@ -84,7 +85,7 @@ function render(){
  $("bars").innerHTML=Object.entries(by).sort((a,b)=>b[1]-a[1]).map(([c,v])=>
   `<div class="bar-row"><span>${c}</span><span class="bar"><i style="width:${v/max*100}%"></i></span><span style="text-align:right">${yen(v)}</span></div>`).join("")||'<div class="empty">支出はまだありません</div>';
  $("list").innerHTML=rows.length?`<table><thead><tr><th>日付</th><th>内容</th><th style="text-align:right">金額</th><th></th></tr></thead><tbody>${
-  rows.map(x=>`<tr><td>${x.date.slice(5).replace("-","/")}</td><td><strong>${x.category}</strong><br><span style="color:var(--muted)">${x.memo||""}</span></td>
+  rows.map(x=>`<tr><td>${x.date.slice(5).replace("-","/")}</td><td><strong>${esc(x.category)}</strong><br><span style="color:var(--muted)">${esc(x.memo||"")}</span></td>
   <td class="money ${x.type==="income"?"income":"expense"}">${x.type==="income"?"+":"−"}${yen(x.amount)}</td>
   <td><button class="del" data-id="${x.id}" aria-label="削除">削除</button></td></tr>`).join("")}</tbody></table>`
   :'<div class="empty">この月の記録はまだありません</div>';
@@ -103,6 +104,27 @@ $("exportCsv").onclick=()=>{
  const csv="date,type,category,amount,memo\n"+items.map(x=>[x.date,x.type,x.category,x.amount,JSON.stringify(x.memo||"")].join(",")).join("\n");
  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv"}));a.download="kakeibo.csv";a.click();
 };
+
+$("importCsv").onclick=()=>$("importFile").click();
+$("importFile").onchange=async e=>{
+ const file=e.target.files[0]; if(!file)return;
+ const text=(await file.text()).replace(/^\ufeff/,"");
+ const rows=[]; let row=[],cell="",quoted=false;
+ for(let i=0;i<text.length;i++){const c=text[i];
+  if(quoted){if(c=='"'&&text[i+1]=='"'){cell+='"';i++}else if(c=='"')quoted=false;else cell+=c}
+  else if(c=='"')quoted=true;
+  else if(c==","){row.push(cell);cell=""}
+  else if(c=="\n"){row.push(cell.replace(/\r$/,""));rows.push(row);row=[];cell=""}
+  else cell+=c}
+ if(cell||row.length){row.push(cell.replace(/\r$/,""));rows.push(row)}
+ const head=rows.shift();
+ if(!head||head.join(",")!=="date,type,category,amount,memo"){alert("この家計簿から書き出したCSVを選んでください");return}
+ const restored=rows.filter(r=>r.length>=5&&/^\d{4}-\d{2}-\d{2}$/.test(r[0])&&(r[1]=="income"||r[1]=="expense")&&Number(r[3])>0)
+  .map((r,i)=>({id:Date.now().toString()+"-"+i,type:r[1],date:r[0],category:r[2]||"その他",amount:Number(r[3]),memo:r.slice(4).join(",")}));
+ if(!restored.length){alert("復元できる記録がありませんでした");return}
+ if(!confirm(restored.length+"件を復元します。いまの記録は置き換わります。よろしいですか？"))return;
+ items=restored;save();render();e.target.value="";
+};
 $("sample").onclick=()=>{
  const m=ym(new Date());
  items.push({id:Date.now()+"a",type:"income",date:m+"-25",category:"給料",amount:280000,memo:"今月の給料"},
@@ -110,7 +132,7 @@ $("sample").onclick=()=>{
  {id:Date.now()+"c",type:"expense",date:m+"-10",category:"交通",amount:3200,memo:"定期券の追加分"});
  save();render();
 };
-$("date").value=new Date().toISOString().slice(0,10);setType("expense");render();
+const now=new Date();$("date").value=now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0")+"-"+String(now.getDate()).padStart(2,"0");setType("expense");render();
 </script>
 </body>
 </html>
